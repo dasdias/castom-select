@@ -1,6 +1,7 @@
 ﻿document.addEventListener('DOMContentLoaded', () => {
   // Initialize every dropdown block at once so they share the same helpers.
   const dropdowns = Array.from(document.querySelectorAll('.dropdown-block'));
+  const formControllers = new Map();
 
   if (!dropdowns.length) {
     return;
@@ -12,6 +13,15 @@
 
     const input = dropdown.querySelector('.dropdown-block__input');
     const list = dropdown.querySelector('.dropdown-block__list');
+
+    if (!isOpen && list && list.contains(document.activeElement)) {
+      // Ensure focus lives outside of aria-hidden region to avoid accessibility warnings.
+      if (input) {
+        input.focus();
+      } else {
+        dropdown.focus?.();
+      }
+    }
 
     if (input) {
       input.setAttribute('aria-expanded', String(isOpen));
@@ -31,6 +41,28 @@
     });
   };
 
+  const registerFormController = (form, controller) => {
+    if (!form) {
+      return;
+    }
+
+    if (!formControllers.has(form)) {
+      formControllers.set(form, []);
+
+      form.addEventListener('reset', () => {
+        window.requestAnimationFrame(() => {
+          const controllers = formControllers.get(form);
+
+          if (controllers) {
+            controllers.forEach(ctrl => ctrl.restoreDefaultState());
+          }
+        });
+      });
+    }
+
+    formControllers.get(form).push(controller);
+  };
+
   dropdowns.forEach(dropdown => {
     // Cache commonly used elements once per dropdown.
     const inputWrap = dropdown.querySelector('.dropdown-block__input-wrap');
@@ -48,6 +80,7 @@
     const getDisplayValue = item => (item?.textContent || '').trim();
     const getOptionValue = item => item?.dataset?.val ?? getDisplayValue(item);
     const getSelectedItems = () => items.filter(item => item.classList.contains('dropdown-block__item--active'));
+    const getSelectionValues = () => getSelectedItems().map(getOptionValue);
 
     list.setAttribute('role', 'listbox');
     list.setAttribute('aria-hidden', 'true');
@@ -308,6 +341,41 @@
     if (!initFromActiveClasses() && !initFromInputValue()) {
       clearSelection({ triggerEvents: false });
     }
+
+    const defaultSelectedValues = getSelectionValues();
+
+    const restoreDefaultState = () => {
+      clearSelection({ triggerEvents: false });
+
+      if (defaultSelectedValues.length) {
+        if (isMultiple) {
+          defaultSelectedValues.forEach(value => {
+            const match = items.find(item => getOptionValue(item) === value);
+
+            if (match) {
+              match.classList.add('dropdown-block__item--active');
+            }
+          });
+
+          updateInputFromSelection();
+        } else {
+          const match = items.find(item => getOptionValue(item) === defaultSelectedValues[0]);
+
+          if (match) {
+            selectItem(match, { triggerEvents: false, close: false });
+          } else {
+            updateInputFromSelection();
+          }
+        }
+      } else {
+        updateInputFromSelection();
+      }
+
+      emitValueChange();
+      setDropdownState(dropdown, false);
+    };
+
+    registerFormController(dropdown.closest('form'), { restoreDefaultState });
   });
 
   // Clicking outside collapses any open dropdown.
@@ -326,4 +394,6 @@
     }
   });
 });
+
+
 
